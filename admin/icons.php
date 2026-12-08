@@ -66,6 +66,12 @@ if ($action == 'bkupParams') {
 if ($action == 'restoreParams') {
     $result	= oblyon_restore_module ('oblyon');
 }
+// InfraS add begin : copie des paramètres depuis une autre entité (Multi-Société)
+if ($action == 'copyParams' && oblyon_copy_params_from_entity(GETPOST('entity', 'int')) > 0) {
+    header('Location: '.$_SERVER['PHP_SELF']);
+    exit;
+}
+// InfraS add end
 
 if (GETPOST('select_fa', 'alpha')) {
     $selected_dir = GETPOST('selected_version', 'alpha');

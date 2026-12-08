@@ -272,7 +272,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 	************************************************/
 	function oblyon_print_backup_restore()
 	{
-		global $conf, $langs;
+		global $conf, $langs, $mc;	// InfraS change
 
 		print '<table class="centpercent noborder">';
 		$metas	= array('*', '90px', '156px', '120px');
@@ -281,10 +281,177 @@ SET FOREIGN_KEY_CHECKS = 1;
 		print '<td colspan="2" class="center" style="font-size: 14px;">';
 		print '<a href="'.DOL_URL_ROOT.'/document.php?modulepart=oblyon&file=sql/update.'.$conf->entity.'">'.$langs->trans('OblyonParamAction1').' <b><span color="#D51123">'.$langs->trans('Module432573Name').'</span></b> <span size="2">'.$langs->trans('OblyonParamAction2').'</span></a>';
 		print '</td>';
-		print '<td class="center"><button class = "butActionBackup" type = "submit" value = "bkupParams" name = "action">'.$langs->trans('OblyonParamBkup').'</button></td>';
+		print '<td class="right"><button class = "butActionBackup" type = "submit" value = "bkupParams" name = "action">'.$langs->trans('OblyonParamBkup').'</button></td>';	// InfraS change
 		print '<td class="center"><button class = "butActionBackup" type = "submit" value = "restoreParams" name = "action">'.$langs->trans('OblyonParamRestore').'</button></td>';
 		print '</tr>';
+		// InfraS add begin : copie des paramètres depuis une autre entité (Multi-Société)
+		$entities	= oblyon_get_copy_source_entities();
+		if (!empty($entities)) {
+			$mc->getInfo($conf->entity);
+			$label	= !empty($mc->label) ? $mc->label : $conf->entity;
+			print '<tr>';
+			print '<td class="center" style="font-size: 14px;">'.$langs->trans('OblyonAutoUpdateContent', $label).'</td>';
+			print '<td colspan="2" class="center">'.$mc->select_entities('', 'entity', '', false, array($conf->entity), true, array_keys($entities), '', 'minwidth300imp').'</td>';
+			print '<td class="center"><button class = "butActionBackup" type = "submit" value = "copyParams" name = "action" formnovalidate>'.$langs->trans('Copy').'</button></td>';
+			print '</tr>';
+		}
+		// InfraS add end
 		print '</table>';
+	}
+
+	/************************************************
+	*	Liste des entités depuis lesquelles l'utilisateur peut copier les paramètres du module (module Multi-Société)
+	*	Mêmes règles que le sélecteur d'entités de Multi-Société : entités actives, entités masquées réservées
+	*	au superadministrateur, en mode transverse entités des groupes de l'utilisateur
+	*	InfraS add
+	*
+	*	@return		array		Entités autorisées (identifiant => libellé), entité courante exclue
+	************************************************/
+	function oblyon_get_copy_source_entities()
+	{
+		global $db, $conf, $user, $mc;
+
+		$entities	= array();
+		if (!isModEnabled('multicompany') || ! is_object($mc)) {
+			return $entities;
+		}
+		$superadmin	= !empty($user->admin) && empty($user->entity);
+		$transverse	= getDolGlobalInt('MULTICOMPANY_TRANSVERSE_MODE') && !$superadmin;
+		$sql		= 'SELECT rowid, label FROM '.MAIN_DB_PREFIX.'entity';
+		$sql		.= ' WHERE active = 1 AND rowid <> '.((int) $conf->entity);
+		$sql		.= ' AND visible '.($superadmin ? 'IN (0, 1)' : '= 1');
+		if ($transverse) {
+			$sql	.= ' AND rowid IN (SELECT ugu.entity FROM '.MAIN_DB_PREFIX.'usergroup_user as ugu WHERE ugu.fk_user = '.((int) $user->id).')';
+		}
+		$sql		.= ' ORDER BY rowid';
+		$resql		= $db->query($sql);
+		if (!$resql) {
+			dol_syslog('oblyon.lib::oblyon_get_copy_source_entities error = '.$db->lasterror(), LOG_ERR);
+			return $entities;
+		}
+		while ($obj = $db->fetch_object($resql)) {
+			if ($transverse && !empty($user->entity) && $mc->checkRight($user->id, $obj->rowid) < 0) {
+				continue;
+			}
+			$entities[(int) $obj->rowid]	= $obj->label;
+		}
+		$db->free($resql);
+		return $entities;
+	}
+
+	/************************************************
+	*	Copie les paramètres du module depuis une autre entité vers l'entité courante (action « copyParams » des onglets de paramètres)
+	*	InfraS add
+	*
+	*	@param		int		$sourceEntity	Entité source choisie dans la liste
+	*	@return		int						1 = OK, -1 = KO (message d'erreur affiché)
+	************************************************/
+	function oblyon_copy_params_from_entity($sourceEntity)
+	{
+		global $db, $conf, $langs;
+
+		$sourceEntity	= (int) $sourceEntity;
+		$entities		= oblyon_get_copy_source_entities();
+		if (!isset($entities[$sourceEntity])) {
+			$langs->load('errors');
+			setEventMessages($langs->trans('ErrorBadValueForParameter', $sourceEntity, 'entity'), null, 'errors');
+			return -1;
+		}
+		if (oblyon_copy_entity($sourceEntity, $conf->entity) < 0) {
+			setEventMessages($langs->trans('OblyonErrorFailedToCopyParameters', $entities[$sourceEntity]), null, 'errors');
+			return -1;
+		}
+		// Nouvelle révision de la feuille de style du thème : sinon les navigateurs gardent l'ancienne pendant 3 heures
+		include_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+		dolibarr_set_const($db, 'MAIN_IHM_PARAMS_REV', getDolGlobalInt('MAIN_IHM_PARAMS_REV') + 1, 'chaine', 0, '', $conf->entity);
+		setEventMessages($langs->trans('OblyonParametersCopiedFromEntity', $entities[$sourceEntity]), null, 'mesgs');
+		return 1;
+	}
+
+	/************************************************
+	*	Copie les paramètres du module d'une entité vers une autre (module Multi-Société)
+	*	Mêmes constantes que la sauvegarde (oblyon_bkup_module) : préfixes du thème et constantes déclarées dans sql/data.sql
+	*	Un paramètre déjà présent dans l'entité cible est remplacé, les autres paramètres de l'entité cible sont conservés
+	*	InfraS add
+	*
+	*	@param		int		$fromEntity		Entité source
+	*	@param		int		$toEntity		Entité cible
+	*	@return		int						Nombre de constantes copiées, -1 = KO (aucune modification enregistrée)
+	************************************************/
+	function oblyon_copy_entity($fromEntity, $toEntity)
+	{
+		global $db;
+
+		$fromEntity	= (int) $fromEntity;
+		$toEntity	= (int) $toEntity;
+		if ($fromEntity <= 0 || $toEntity <= 0 || $fromEntity == $toEntity) {
+			return -1;
+		}
+		$db->begin();
+		$nb	= oblyon_copy_entity_const($fromEntity, $toEntity);
+		if ($nb < 0) {
+			$db->rollback();
+			return -1;
+		}
+		$db->commit();
+		return $nb;
+	}
+
+	/************************************************
+	*	Copie les constantes du module d'une entité vers une autre
+	*	Sélection identique à celle de oblyon_bkup_module() : toute modification de l'une est à reporter dans l'autre
+	*	InfraS add
+	*
+	*	@param		int		$fromEntity		Entité source
+	*	@param		int		$toEntity		Entité cible
+	*	@return		int						Nombre de constantes copiées, -1 = KO
+	************************************************/
+	function oblyon_copy_entity_const($fromEntity, $toEntity)
+	{
+		global $db;
+
+		include_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
+
+		$listConstKeys	= array('FIX\_AREAREF\_TABACTION', 'FIX\_STICKY\_%\_CARD', 'MAIN\_CHECKBOX\_LEFT\_COLUMN', 'MAIN\_DISABLE\_BLOCK\_%', 'MAIN\_DISABLE\_GLOBAL\_%', 'MAIN\_DISABLE\_METEO',
+								'MAIN\_FONTAWESOME\_%', 'MAIN\_LOGIN\_RIGHT', 'MAIN\_MENU\_INVERT', 'MAIN\_SHOW\_LOGO', 'MAIN\_STATUS\_USES\_IMAGES', 'MAIN\_USE\_TOP\_MENU\_%', 'OBLYON\_%', 'THEME\_%');
+		$whereConst		= array();
+		foreach ($listConstKeys as $constKey) {
+			$whereConst[]	= 'name LIKE \''.$constKey.'\'';
+		}
+		$listConstNames	= array();
+		$datasqlfile	= dol_buildpath('/oblyon/sql/data.sql', 0);
+		if (dol_is_file($datasqlfile)) {
+			foreach (file($datasqlfile) as $dataline) {
+				if (preg_match('/VALUES\s*\(\s*\'([A-Za-z0-9_]+)\'/', $dataline, $regdata)) {
+					$listConstNames[$regdata[1]]	= '\''.$db->escape($regdata[1]).'\'';
+				}
+			}
+		}
+		if (!empty($listConstNames)) {
+			$whereConst[]	= 'name IN ('.implode(', ', $listConstNames).')';
+		}
+		$nb		= 0;
+		$sql	= 'SELECT name, value, type, visible, note FROM '.MAIN_DB_PREFIX.'const';
+		$sql	.= ' WHERE ('.implode(' OR ', $whereConst).')';
+		$sql	.= ' AND entity = '.((int) $fromEntity);
+		$resql	= $db->query($sql);
+		if (!$resql) {
+			dol_syslog('oblyon.lib::oblyon_copy_entity_const error = '.$db->lasterror(), LOG_ERR);
+			return -1;
+		}
+		while ($obj = $db->fetch_object($resql)) {
+			$sqldel	= 'DELETE FROM '.MAIN_DB_PREFIX.'const WHERE name = \''.$db->escape($obj->name).'\' AND entity = '.((int) $toEntity);
+			$sqlins	= 'INSERT INTO '.MAIN_DB_PREFIX.'const (name, entity, value, type, visible, note)';
+			$sqlins	.= ' VALUES (\''.$db->escape($obj->name).'\', '.((int) $toEntity).', \''.$db->escape($obj->value).'\', \''.$db->escape($obj->type).'\', '.((int) $obj->visible).', '.(is_null($obj->note) ? 'NULL' : '\''.$db->escape($obj->note).'\'').')';
+			if (!$db->query($sqldel) || !$db->query($sqlins)) {
+				dol_syslog('oblyon.lib::oblyon_copy_entity_const error = '.$db->lasterror(), LOG_ERR);
+				$db->free($resql);
+				return -1;
+			}
+			$nb++;
+		}
+		$db->free($resql);
+		return $nb;
 	}
 
 	/************************************************

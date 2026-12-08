@@ -61,6 +61,12 @@ $result							= '';
 // Sauvegarde / Restauration
 if ($action == 'bkupParams')	$result	= oblyon_bkup_module ('oblyon');
 if ($action == 'restoreParams')	$result	= oblyon_restore_module ('oblyon');
+// InfraS add begin : copie des paramètres depuis une autre entité (Multi-Société)
+if ($action == 'copyParams' && oblyon_copy_params_from_entity(GETPOST('entity', 'int')) > 0) {
+	header('Location: '.$_SERVER['PHP_SELF']);
+	exit;
+}
+// InfraS add end
 
 if($action == 'update')         $result = dolibarr_set_const($db, "OBLYON_CUSTOM_CSS", GETPOST('OBLYON_CUSTOM_CSS', 'restricthtml'), 'chaine', 0, '', $conf->entity);
 

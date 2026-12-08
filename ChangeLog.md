@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+### [3.10.0] - Compatibility 18.0.x - 24.0.x (2026/12/08)
+### Added
+- Setup tabs, backup / restore section: copy of the module parameters from another entity to the current one (Multi-Company). The constants copied are the same as the backup ones (LIKE prefixes and constants declared in sql/data.sql); a parameter already set in the current entity is replaced, the others are kept. Reserved to administrators, the list of entities follows the rules of the Multi-Company selector (hidden entities for the superadministrator only, groups of the user in transverse mode). The style sheet revision (MAIN_IHM_PARAMS_REV) of the current entity is incremented so that browsers reload the theme
 ### [3.9.4] - Compatibility 18.0.x - 24.0.x (2026/11/27)
 ### Fixed
 - Card tabs, "boxed" style: the "More... (n)" tab was unreadable on hover (dark text on the dark hover background). The core puts the tabunactive class on the link of this tab itself, and the link colour (a.tabunactive, !important) won over the hover text colour. The link now takes the hover text colour (themeoblyon/cards.inc.php). Reported on the alphaproteines instance

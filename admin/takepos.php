@@ -51,6 +51,12 @@ $takepos_themes					= array('native', 'classic', 'counter', 'tablet', 'scanner')
 // Sauvegarde / Restauration
 if ($action == 'bkupParams')	$result	= oblyon_bkup_module('oblyon');
 if ($action == 'restoreParams')	$result	= oblyon_restore_module('oblyon');
+// InfraS add begin : copie des paramètres depuis une autre entité (Multi-Société)
+if ($action == 'copyParams' && oblyon_copy_params_from_entity(GETPOST('entity', 'int')) > 0) {
+	header('Location: '.$_SERVER['PHP_SELF']);
+	exit;
+}
+// InfraS add end
 // On / Off management (repli sans JavaScript de ajax_constantonoff) : constantes de cet onglet seulement
 if (preg_match('/set_(.*)/', $action, $reg)) {
 	$confkey	= $reg[1];

@@ -616,3 +616,7 @@ OblyonTakeposQtyPlus            = Ajouter un article
 OblyonTakeposQtyDelete          = Supprimer la ligne
 OblyonTakeposSaleDone           = Vente terminée
 OblyonTakeposNewSale            = Nouvelle vente
+### Copy parameters between entities (3.10.0) ###
+OblyonAutoUpdateContent           = Copier les paramètres depuis une autre entité vers l'entité courante « <b>%s</b> » en utilisant le module Multi-Société
+OblyonErrorFailedToCopyParameters = Une erreur s'est produite lors de la copie des paramètres depuis l'entité %s : aucun paramètre n'a été modifié
+OblyonParametersCopiedFromEntity  = Les paramètres du module ont été copiés depuis l'entité %s
